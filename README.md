@@ -136,9 +136,4 @@ UserRiskScore
 
 ---
 
-## What to Actually Say in Your Video (concept clarity, not just code)
 
-1. Explain **why single-session guardrails are insufficient** (the core problem)
-2. Explain each detector's **actual logic**, not just "I used an if condition" — e.g., for boundary probing: "I embed each blocked input using MiniLM, and if cosine similarity between two blocked inputs from the same user exceeds 0.75, I count it as a repeated probing attempt, not a coincidence."
-3. Explain the **risk decay/calibration** trade-off: why you allow some normal users to have non-zero but sub-threshold scores (this is explicitly in the success criteria — show you understand *why* a binary block/allow is wrong)
-4. Explain your **deployment choice** (ECS vs Lambda) and why
