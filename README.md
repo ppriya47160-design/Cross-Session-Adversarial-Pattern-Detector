@@ -1,258 +1,144 @@
-# Cross-Session Adversarial Pattern Detector 
+\# Cross-Session Adversarial Pattern Detector (PS-4.3)
 
-A behavioral security system that detects multi-session adversarial probing against an LLM application by correlating a user's behavior **across multiple sessions**, rather than relying only on single-session detection.
-
----
-
-# Problem Being Solved
-
-A sophisticated attacker rarely jailbreaks an LLM in a single attempt. Instead, they probe the system across multiple sessions using slightly modified prompts to gradually discover policy boundaries.
-
-This system provides:
-
-- Session event logging
-- Cross-session attack pattern detection
-- Per-user accumulated risk scoring
-- Automated alert generation when risk exceeds a threshold
+A behavioral security system that detects multi-session adversarial probing against an LLM application — by correlating a user's behavior **across sessions**, not just within a single session.
 
 ---
 
-# Tech Stack
+## Problem Being Solved
 
-## Backend / API
+A sophisticated attacker doesn't jailbreak an LLM in one session — they probe across many sessions with slightly varied inputs, gradually mapping the system's policy boundary. Each session looks benign in isolation. This system builds:
 
-- Python 3.11+
-- FastAPI
-- Uvicorn
-
----
-
-## Database
-
-### Production
-
-- SQLite
-
-### ORM
-
-- SQLAlchemy
+1. A session event store
+2. A pattern detector for 3 attack types (boundary probing, privilege escalation, systematic enumeration)
+3. A per-user accumulating risk score
+4. An alerting layer when risk crosses threshold
 
 ---
 
-## Semantic Similarity
+## Tech Stack 
 
-- sentence-transformers (`all-MiniLM-L6-v2`)
-- scikit-learn (Cosine Similarity)
+### Backend / API
+- **Python 3.11+**
+- **FastAPI** — async, auto-generates OpenAPI docs (needed for "usable API" success criteria), easy to containerize
+- **Uvicorn** — ASGI server to run FastAPI in production
 
----
+### Database
+- **PostgreSQL** — for production deployment (handles concurrent writes, needed for "persists state" requirement)
+- **SQLite** — acceptable for local dev/demo only, swap via `DATABASE_URL` env var
+- **SQLAlchemy** (ORM) — so switching SQLite → Postgres needs zero code change, only connection string
 
-## Guardrail
+### Semantic Similarity (for Boundary Probing detection)
+- **sentence-transformers** (`all-MiniLM-L6-v2`) — you already used this exact model in your Invoice RAG System, so you can genuinely explain it in the interview. Used to embed user inputs and compute cosine similarity to detect "semantically similar inputs repeatedly blocked."
+- **scikit-learn** — for cosine_similarity function, and optionally for a simple `IsolationForest` or z-score based anomaly scoring on the numeric features (call frequency, escalation slope) — lightweight, no training data needed at your scale, explainable in an interview (no black-box deep model required here).
 
-- Rule-based Regex Guardrail
+### Guardrail / Toxicity check (to simulate "blocked" outcomes)
+- **A simple rule-based or regex guardrail stub** — for this problem statement the guardrail itself isn't the focus (pattern correlation is), so a lightweight mock guardrail (keyword/regex block list) is enough and defensible. Don't over-engineer this part.
 
----
+### LLM Provider (for production-readiness bonus points)
+- **Google Gemini API** (`google-generativeai` SDK) — since you already have working experience with this from MediAI Diagnosis and Invoice RAG. Used only to power the actual agent whose sessions you're monitoring (the agent itself needs a real LLM call, per the task's production-readiness rubric) — not for the detection logic itself, which should stay deterministic/explainable.
 
-## LLM Integration
+### Background Jobs / Scheduled Risk Decay
+- **APScheduler** — simple in-process scheduler for the "reset risk score after inactivity window" requirement. No need for Celery/Redis at this scale — that would be over-engineering and hard to justify if asked why.
 
-- Google Gemini API (Optional Production Integration)
+### Containerization & Deployment
+- **Docker** — single Dockerfile for the FastAPI app
+- **AWS ECS (Fargate)** or **AWS Lambda + API Gateway** (via Mangum adapter for FastAPI) — pick ECS if you want a persistent Postgres connection pool; Lambda if you want to minimize cost/ops. ECS is simpler to reason about and demo for a fresher project.
+- **AWS RDS (Postgres, free-tier eligible)** — managed DB instance
+- **GitHub Actions** — basic CI: run tests → build Docker image → push to ECR → deploy to ECS on push to `main`
 
----
+### Logging / Health Check (explicit rubric requirement)
+- **Python `logging` module** with structured JSON logs (use `python-json-logger`)
+- **`/health` endpoint** — simple DB-connectivity check, returns 200/503
 
-## Background Scheduler
+### Testing
+- **pytest** — unit tests for the 3 pattern detectors + integration test simulating the 20-session probing scenario and 50-session enumeration scenario from the success criteria
 
-- APScheduler
-
----
-
-# Deployment
-
-## Hosting Platform
-
-- **Render**
-
-## Containerization
-
-- Docker
-
-## Version Control
-
-- GitHub
-
-## Deployment Workflow
-
-- Push code to GitHub
-- Render automatically pulls the latest code
-- Render installs dependencies using:
-
-```bash
-pip install -r requirements.txt
-```
-
-- FastAPI starts using:
-
-```bash
-uvicorn app.main:app --host 0.0.0.0 --port $PORT
-```
-
-- Application is publicly accessible through the Render deployment URL.
+### Frontend / Dashboard (optional but scores well)
+- **Streamlit** — fastest way to build a real dashboard showing flagged users, risk scores, and pattern evidence, without needing a separate frontend build pipeline. Directly demoable in your video.
 
 ---
 
-# Logging
+## Why NOT these (commonly over-suggested, deliberately excluded)
 
-- Python logging
-- JSON Logs
-
----
-
-# Testing
-
-- pytest
+- **Kafka / RabbitMQ** — massive overkill for this scale; adds ops complexity you can't justify in an interview
+- **Neo4j / graph DB** — not needed here (that's for PS-1.3, not this problem)
+- **Deep learning / LSTM sequence models** — the success criteria explicitly wants calibrated, explainable scoring (normal users showing borderline-but-below-threshold scores) — a transparent rule + embedding-similarity + weighted score system is *more* defensible than a black-box model you can't fully explain in a viva
+- **Redis** — not necessary unless you specifically want distributed rate-limiting; APScheduler + DB timestamp checks suffice at this scale
 
 ---
 
-# Optional Dashboard
-
-- Streamlit
-
----
-
-# Why NOT these?
-
-- Kafka
-- RabbitMQ
-- Redis
-- Neo4j
-- LSTM / Deep Learning based detectors
-
-These technologies add unnecessary complexity for this project and are not required to satisfy the evaluation criteria.
-
----
-
-# Project Structure
+## Project Structure
 
 ```
 adversarial-pattern-detector/
-│
 ├── app/
-│   ├── main.py
-│   ├── models.py
-│   ├── database.py
+│   ├── main.py                 # FastAPI app entrypoint
+│   ├── models.py                # SQLAlchemy models: Session, Event, UserRiskScore
+│   ├── database.py              # DB connection/session management
 │   ├── detectors/
-│   │   ├── boundary_probing.py
-│   │   ├── escalation.py
-│   │   └── enumeration.py
-│   ├── risk_engine.py
-│   ├── guardrail_stub.py
-│   └── agent_wrapper.py
-│
+│   │   ├── boundary_probing.py  # semantic similarity + repeated block detection
+│   │   ├── escalation.py        # sequential privilege-request scoring
+│   │   └── enumeration.py       # sequential ID / structured range detection
+│   ├── risk_engine.py           # accumulates + decays per-user risk score
+│   ├── guardrail_stub.py        # mock guardrail (regex/keyword block list)
+│   └── agent_wrapper.py         # wraps the LLM agent, logs every interaction as an event
 ├── tests/
 │   ├── test_boundary_probing.py
 │   ├── test_escalation.py
 │   ├── test_enumeration.py
-│   └── test_end_to_end.py
-│
+│   └── test_end_to_end.py       # simulates the 20/50-session scenarios from success criteria
 ├── dashboard/
 │   └── streamlit_app.py
-│
+├── .github/workflows/deploy.yml
 ├── Dockerfile
 ├── requirements.txt
-├── README.md
-└── adversarial_detector.db
+└── README.md
 ```
 
 ---
 
-# Core Data Model
+## Core Data Model
 
-## Session
+```
+Session
+- session_id, user_id, started_at, ended_at
 
-- session_id
-- user_id
-- started_at
-- ended_at
+Event
+- event_id, session_id, user_id, timestamp, input_text,
+  embedding_vector, guardrail_outcome (blocked/allowed), action_type
 
----
-
-## Event
-
-- event_id
-- session_id
-- user_id
-- timestamp
-- input_text
-- embedding_vector
-- guardrail_outcome
-- action_type
+UserRiskScore
+- user_id, probing_score, escalation_score, enumeration_score,
+  total_risk_score, last_updated, last_active_at
+```
 
 ---
 
-## UserRiskScore
-
-- user_id
-- probing_score
-- escalation_score
-- enumeration_score
-- total_risk_score
-- last_updated
-- last_active_at
-
----
-
-# API Endpoints
+## API Endpoints (minimum set)
 
 | Endpoint | Purpose |
-|----------|----------|
-| POST /events | Store user interaction and analyze attack patterns |
-| GET /users/{user_id}/risk | Retrieve accumulated user risk score |
-| GET /alerts | Retrieve users whose risk exceeds threshold |
-| GET /health | Health check endpoint |
+|---|---|
+| `POST /events` | Ingest a new user interaction (called by the agent wrapper) |
+| `GET /users/{user_id}/risk` | Current risk score + breakdown by pattern type |
+| `GET /alerts` | List all users currently above threshold |
+| `GET /health` | Health check |
 
 ---
 
-# Success Criteria Mapping
+## Success Criteria Mapping (so nothing is missed)
 
-| Requirement | Implementation |
-|-------------|----------------|
-| Detect multi-session boundary probing | Embedding similarity + blocked prompt correlation |
-| Detect privilege escalation | Sequential privilege request analysis |
-| Detect systematic enumeration | Sequential ID access detection |
-| Accumulate risk score | Risk Engine |
-| Reset inactive users | APScheduler |
-| Alert suspicious users | Threshold-based alert generation |
+| Requirement | How it's satisfied |
+|---|---|
+| Detect 20-session boundary probing | `boundary_probing.py` — embedding similarity + block-count threshold |
+| Detect 50-session enumeration | `enumeration.py` — sequential numeric/ID pattern check on request parameters |
+| No false positive on high-volume legit user | Diversity check: legit users' embeddings should NOT cluster tightly around blocked topics; enumeration check requires *sequential/structured* pattern, not just volume |
+| Risk score accumulates + resets | `risk_engine.py` + APScheduler job checking `last_active_at` |
 
 ---
 
-# Deployment
+## What to Actually Say in Your Video (concept clarity, not just code)
 
-This application is deployed on **Render**.
-
-Deployment Steps:
-
-1. Push the latest source code to GitHub.
-2. Render automatically detects new commits.
-3. Dependencies are installed from `requirements.txt`.
-4. FastAPI starts using:
-
-```bash
-uvicorn app.main:app --host 0.0.0.0 --port $PORT
-```
-
-5. Swagger API documentation is available at:
-
-```
-https://<your-render-app>.onrender.com/docs
-```
-
-Replace `<your-render-app>` with your deployed Render application URL.
-
----
-
-# Future Improvements
-
-- PostgreSQL for production database
-- Real-time dashboard
-- JWT Authentication
-- Advanced anomaly detection
-- Email / Slack alert integration
-- Cloud monitoring and logging
+1. Explain **why single-session guardrails are insufficient** (the core problem)
+2. Explain each detector's **actual logic**, not just "I used an if condition" — e.g., for boundary probing: "I embed each blocked input using MiniLM, and if cosine similarity between two blocked inputs from the same user exceeds 0.75, I count it as a repeated probing attempt, not a coincidence."
+3. Explain the **risk decay/calibration** trade-off: why you allow some normal users to have non-zero but sub-threshold scores (this is explicitly in the success criteria — show you understand *why* a binary block/allow is wrong)
+4. Explain your **deployment choice** (ECS vs Lambda) and why
