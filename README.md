@@ -15,7 +15,7 @@ A sophisticated attacker doesn't jailbreak an LLM in one session — they probe 
 
 ---
 
-## Tech Stack (justified, not hallucinated)
+## Tech Stack 
 
 ### Backend / API
 - **Python 3.11+**
